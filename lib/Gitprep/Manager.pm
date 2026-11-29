@@ -1086,7 +1086,7 @@ sub _change_upstream_project {
 
   if (!$new_upstream) {
     # Use a fork as the new upstream project
-    my $forks = $dbi->model('project')->select(['row_id', 'id'],
+    my $forks = $dbi->model('project')->select(['row_id', 'private', 'id'],
       where => {
         original_project => $project->{row_id}
       }
@@ -1108,10 +1108,11 @@ sub _change_upstream_project {
       )->value;
       if (!$best) {
         $best = $fork;
-      } elsif ($fork->{public} != $best->{public}) {
-        $best = $fork unless $fork->{public} > $best->{public} ||
-          $fork->{public} == $project->{public};
+      } elsif ($fork->{private} != $best->{private}) {
+        # Prefer a public ancestor.
+        $best = $fork unless $fork->{private} > $best->{private};
       } elsif ($fork->{same_id} != $best->{same_id}) {
+        # Prefer an ancestor with the same name as the original upstream.
         $best = $fork unless $fork->{same_id} < $best->{same_id};
       } elsif ($fork->{fork_count} != $best->{fork_count}) {
         $best = $fork unless $fork->{fork_count} < $best->{fork_count};
