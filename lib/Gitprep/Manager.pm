@@ -342,7 +342,12 @@ sub api { shift->app->gitprep_api }
 
 
 sub member_projects {
-  my ($self, $rep_info, $scope) = @_;
+  my ($self, $rep_info) = (shift, shift);
+  my %options = (
+    scope => 'one',
+    with_private => 0,
+    (@_)
+  );
 
   # Scope values:
   # one: direct children (default).
@@ -350,7 +355,6 @@ sub member_projects {
   # sub: current project and descendant forks.
   # subordinates: descendant forks.
   # all: the complete fork tree from its root.
-  $scope = lc($scope // 'one');
 
   # DBI
   my $dbi = $self->app->dbi;
@@ -364,7 +368,7 @@ sub member_projects {
     weaken $project->{parent};
     my $children = $dbi->model('project')->select(
       [
-        {__MY__ => ['row_id', 'id', 'created']},
+        {__MY__ => ['row_id', 'id', 'private', 'created']},
         {user => ['id']}
       ],
       where => {'project.original_project' => $project->{row_id}}
@@ -373,13 +377,16 @@ sub member_projects {
     if (--$levels > 0) {
       closure($_, $levels, $project) for (@$children);
     }
-    CORE::push @results, $project;
+    CORE::push @results, $project
+      if $options{with_private} ||
+         !$self->api->project_access_error(Gitprep::Repository->new(
+           $project->{'user.id'}, $project->{id}));
   };
 
   # Get current project
   my $project = $dbi->model('project')->select(
     [
-      {__MY__ => ['row_id', 'id', 'original_project']},
+      {__MY__ => ['row_id', 'id', 'private', 'original_project']},
       {user => ['id']}
     ],
     where => {'user.id' => $rep_info->user, 'project.id' => $rep_info->project}
@@ -387,11 +394,11 @@ sub member_projects {
 
   return \@results unless $project
 ;
-  if ($scope eq 'base') {
+  if ($options{scope} eq 'base') {
     closure($project, 1);
-  } elsif ($scope eq 'sub') {
+  } elsif ($options{scope} eq 'sub') {
     closure($project);
-  } elsif ($scope eq 'all') {
+  } elsif ($options{scope} eq 'all') {
     # Get root of all member projects
     while ($project && $project->{original_project}) {
       $project = $dbi->model('project')->select(
@@ -405,8 +412,8 @@ sub member_projects {
     closure($project);
   }
   else {
-    closure($project, $scope eq 'one'? 2: undef);
-    pop @results;       # Remove current project.
+    closure($project, $options{scope} eq 'one'? 2: undef);
+    pop @results if $results[-1] eq $project;   # Remove current project.
   }
 
   @results = sort {"$a->{'user.id'} $a->{id}" cmp "$b->{'user.id'} $b->{id}"} @results;

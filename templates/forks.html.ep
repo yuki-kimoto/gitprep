@@ -18,7 +18,7 @@
 
   # Forks.
   if ($treeview) {
-    $forks = app->manager->member_projects($rep_info, 'all');
+    $forks = app->manager->member_projects($rep_info, scope => 'all');
     $fork_count = @$forks;
 
     # Find root.

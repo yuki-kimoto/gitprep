@@ -21,7 +21,8 @@
   if (!$no_project_header && defined $project_id) {
     $original_project = app->manager->original_project($rep_info);
     $is_private_project = app->manager->is_private_project($rep_info);
-    $fork_count = scalar(@{app->manager->member_projects($rep_info)});
+    $fork_count = scalar(@{app->manager->member_projects($rep_info,
+                                                         with_private => 1)});
     if ($fork_count >= 1000000) {
       $fork_count = sprintf('%.1f', $fork_count / 1000000.0);
       $fork_count =~ s/\.?0*$/M/;

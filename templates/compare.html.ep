@@ -298,7 +298,8 @@
   my $authors_count = keys %$authors;
 
   # Member projects
-  my $member_projects = app->manager->member_projects($base_rep_info, 'all');
+  my $member_projects = app->manager->member_projects($base_rep_info,
+    scope => 'all');
 
   # Can open pull request
   my $can_open_pull_request;

@@ -69,7 +69,7 @@
   my $description = $rep->{full_description};
   my $default_branch = app->git->current_branch($rep_info);
 
-  my $members = app->manager->member_projects($rep_info, 'all');
+  my $members = app->manager->member_projects($rep_info, scope => 'all');
   my $siblings = [sort {$a->{id} cmp $b->{id}} (grep $_->{'user.id'} eq $session_user_id, @$members)];
 %>
 
