@@ -537,28 +537,17 @@ sub startup {
                 $project_id);
               $self->log->info("user: $user_id project $project_id");
 
-              unless ($self->app->manager->project_exists($rep_info->user, $rep_info->project) && -d $rep_info->root) {
-                $self->reply->not_found;
-                return 0;
-              }
-
-              my $private = $self->app->manager->is_private_project($rep_info);
-
-
-              if ($conf->{basic}{hide_from_public})
-              {
-                $private = 1;
-              }
-
-              # Basic auth when push request or userinfo/Authorization present.
+              # Check existence and access permission.
               my $service = $self->param('service') || '';
-              if ($service eq 'git-receive-pack' || $private ||
-                defined($self->req->url->to_abs->userinfo)) {
-                  return _http_authenticate($self, $rep_info);
-              }
-              else {
-                return 1;
-              }
+              my $errcode = $api->project_access_error($rep_info);
+              $errcode = 404 unless $errcode && -d $rep_info->root;
+              $errcode = 401 if !$errcode && ($service eq 'git-receive-pack' ||
+                defined($self->req->url->to_abs->userinfo));
+              return 1 unless $errcode;
+              return _http_authenticate($self, $rep_info)
+                if $errcode == 401 || $errcode == 403;
+              $self->reply->not_found;
+              return 0;
             });
 
             # /
@@ -604,29 +593,22 @@ sub startup {
               my $project_id = $self->param('project');
               my $rep_info = Gitprep::Repository->new($user_id, $project_id);
 
-              # Early project existence check
-              if (!$self->app->manager->project_exists($user_id, $project_id)) {
-                $self->reply->not_found;
-                return 0;
-              }
-
               # API
               my $api = $self->gitprep_api;
 
-              # Private
-              my $private = $self->app->manager->is_private_project($rep_info);
-              if ($private) {
-                if ($api->can_access_private_project($rep_info)) {
-                  return 1;
-                }
-                else {
-                  $self->render('private');
-                  return 0;
-                }
+              # Check existence and access permission.
+              my $errcode = $api->project_access_error($rep_info);
+              return 1 unless $errcode;
+              if ($errcode == 404) {
+                $self->reply->not_found;
+              }
+              elsif ($errcode == 403) {
+                $self->render('/private', repo => "$user_id/$project_id");
               }
               else {
-                return 1;
+                html_forbidden(message => 'Please login first');
               }
+              return 0;
             });
 
             # Home

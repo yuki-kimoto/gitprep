@@ -21,11 +21,11 @@
   my $count = 20;
   my $offset = ($page - 1) * $count;
 
-  my $rows;
+  my $rows = [];
   my $tabel;
   my $table;
   my $where = $dbi->where;
-  my $total;
+  my $total = 0;
   if ($q_exists) {
     if ($type eq 'users') {
       $table = 'user';
@@ -33,7 +33,7 @@
       $where->param({id => "%$q%"});
       $rows = $dbi->model($table)->select(
         where => $where,
-        append => "order by id limit $offset, $count"
+        append => "order by id"
       )->all;
     } elsif ($type eq 'repositories') {
       $table = 'project';
@@ -45,17 +45,16 @@
           {user => ['id']}
         ],
         where => $where,
-        append => "order by project.id, user.id limit $offset, $count"
+        append => "order by project.id, user.id"
       )->all;
+      $rows = [grep {!$api->project_access_error(Gitprep::Repository->new($_->{'user.id'}, $_->{id}))} @$rows];
     }
 
-    $total = $dbi->model($table)->select(
-      'count(*)',
-      where => $where,
-    )->value;
+    $total = scalar @$rows;
+    my $end = $offset + $count - 1;
+    $end = $#$rows if $end > $#$rows;
+    $rows = [@{$rows}[$offset .. $end]];
   }
-  $rows //= [];
-  $total //= 0;
 %>
 % layout 'common', title => 'Search';
 

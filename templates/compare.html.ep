@@ -88,10 +88,14 @@
     }
   }
 
-  # Target project
+  # Check target project existence and access permission..
   $target_user_id //= $base_user_id;
   $target_project_id //= $base_project_id;
   $target_branch //= $base_branch;
+  my $target_rep_info = Gitprep::Repository->new($target_user_id, $target_project_id);
+  my $bad_params = $api->project_access_error($target_rep_info);
+
+  # Target project
   my $target_project = app->dbi->model('project')->select(
     [
       {__MY__ => '*'},
@@ -99,10 +103,8 @@
     ],
     where => {'project.id' => $target_project_id, 'user.id' => $target_user_id}
   )->one;
-  my $bad_params = !$target_project;
 
   # Target branches
-  my $target_rep_info = Gitprep::Repository->new($target_user_id, $target_project_id);
   my $target_branches = [];
   $target_branches = $git->branches($target_rep_info) unless $bad_params;
 
@@ -233,8 +235,6 @@
     }
   }
 
-  push @$errors, 'Choose different branches and/or forks below to discuss and review changes.' if $bad_params;
-
   # Can merge
   my $merge_success;
 
@@ -284,11 +284,10 @@
     # End commit
     $end_commit_id = app->git->ref_to_object_id($target_rep_info, $target_branch);
 
-    if (!$start_commit_id || !$end_commit_id) {
-      $self->reply->not_found;
-      return;
-    }
+    $bad_params ||= !$start_commit_id || !$end_commit_id;
   }
+
+  push @$errors, 'Choose different branches and/or forks below to discuss and review changes.' if $bad_params;
 
   my $commits_count = @$commits;
   my $last_commit_date = $commits_count? $commits->[0]->{committer_epoch}: 0;
@@ -656,7 +655,7 @@
     </div>
   % }
 
-  % if (@$commits) {
+  % if (@$commits && !$bad_params) {
     <ul class="compare-header">
       <li>
         %= $api->icon('git-commit');

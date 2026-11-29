@@ -1465,22 +1465,27 @@ sub is_collaborator {
   return $row ? 1 : 0;
 }
 
-sub can_access_private_project {
-  my ($self, $rep_info) = @_;
+sub project_access_error {
+  my ($self, $rep_info, $session_user_id) = @_;
 
   my $session_user_row_id = $self->cntl->session('user_row_id');
-  return unless defined $session_user_row_id;
+  $session_user_row_id = $self->app->dbi->model('user')->select(
+    'row_id',
+    where => {id => $session_user_id}
+  )->value if defined $session_user_id;
+  return 401 if !$session_user_row_id &&
+            $self->app->config->{basic}{hide_from_public};  # Unauthorized.
 
-  my $session_user_id = $self->app->dbi->model('user')->select(
-    'id', where => {row_id => $session_user_row_id}
-  )->value;
-
-  my $is_valid =
-    ($rep_info->user eq $session_user_id ||
-    $self->is_collaborator($session_user_id, $rep_info))
-    && $self->logged_in;
-
-  return $is_valid;
+  my $project = $self->app->dbi->model('project')->select(
+    {__MY__ => ['row_id', 'user', 'private']},
+    where => {'user.id' => $rep_info->user, 'project.id' => $rep_info->project}
+  )->one;
+  return 404 unless defined $project->{row_id};             # Not found.
+  return 0 unless $project->{private};                      # OK.
+  return 0 if ($session_user_row_id // -1) == $project->{user}; # OK.
+  return $self->app->dbi->model('collaboration')->select(
+    where => {project => $project->{row_id}, user => $session_user_row_id}
+  )->one? 0: 403;                                           # OK or Forbidden.
 }
 
 sub can_write_access {

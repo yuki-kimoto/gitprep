@@ -184,7 +184,7 @@ sub merge_base {
   );
   open my $fh, '-|', @git_merge_base_cmd or return;
   my $merge_base = <$fh>;
-  chomp $merge_base;
+  chomp $merge_base if defined $merge_base;
   return $merge_base;
 }
 
