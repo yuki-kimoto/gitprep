@@ -38,7 +38,7 @@
       $validation->add_failed("Password contains invalid character.");
     }
     elsif ($password ne $password2) {
-      $validation->add_failed("Two password don't match.");
+      $validation->add_failed('Both passwords mismatch.');
     }
 
     if ($validation->is_valid) {

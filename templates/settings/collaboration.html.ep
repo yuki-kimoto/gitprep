@@ -46,7 +46,7 @@
           where => {id => $collaborator_id}
         )->one;
         if (!$row) {
-          $validation->add_failed(collaborator => "User $collaborator_id don't exists");
+          $validation->add_failed(collaborator => "User $collaborator_id doesn't exist");
         }
         else {
           my $row = app->dbi->model('collaboration')->select(

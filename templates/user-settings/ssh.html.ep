@@ -206,7 +206,7 @@
               % }
             % } else {
               <div>
-                SSH key don't exists.
+                SSH key doesn't exist.
               </div>
             % }
           </div>

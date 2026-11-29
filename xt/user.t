@@ -52,9 +52,9 @@ note 'Start page';
   $t->post_ok('/_start?op=create', form => {password => "\t"});
   $t->content_like(qr/Password contains invalid character/);
 
-  # Two password don't match
+  # Both passwords mismatch
   $t->post_ok('/_start?op=create', form => {password => 'a', password2 => 'b'});
-  $t->content_like(qr/Two password/);
+  $t->content_like(qr/Both passwords/);
 
   # Create admin user
   $t->post_ok('/_start?op=create', form => {password => 'a', password2 => 'a'});
@@ -130,9 +130,9 @@ note 'Admin page';
     $t->post_ok('/_admin/user/create?op=create', form => {id => 'a', password => "\t"});
     $t->content_like(qr/Password contain invalid character/);
 
-    # Password contain invalid character
+    # Both passwords mismatch
     $t->post_ok('/_admin/user/create?op=create', form => {id => 'a', password => 'a', password2 => 'b'});
-    $t->content_like(qr/Two password/);
+    $t->content_like(qr/Both passwords/);
 
     # Create user
     $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto', name => 'Kimoto', email => 'kimoto@gitprep.example', password => 'a', password2 => 'a'});
@@ -161,9 +161,9 @@ note 'Admin page';
     $t->post_ok('/reset-password?user=kimoto&op=reset', form => {password => "\t"});
     $t->content_like(qr/Password contains invalid character/);
 
-    # Two password don't match
+    # Both passwords mismatch
     $t->post_ok('/reset-password?user=kimoto&op=reset', form => {password => 'a', password2 => 'b'});
-    $t->content_like(qr/Two password/);
+    $t->content_like(qr/Both passwords/);
 
     # Reset password
     $t->post_ok('/reset-password?user=kimoto&op=reset', form => {password => 'a', password2 => 'a'});
@@ -338,7 +338,7 @@ note 'Profile';
     $t->content_like(qr/kimoto1\@gitprep\.example/);
     $t->content_like(qr/Hello/);
 
-    # Settings page(don't has README)
+    # Settings page(doesn't has README)
     $t->get_ok('/kimoto1/t1/settings');
     $t->content_like(qr/Settings/);
 

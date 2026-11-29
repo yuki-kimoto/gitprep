@@ -941,7 +941,7 @@ sub create_wiki_work_rep {
   # Working repository
   my $wiki_work_rep_info = $wiki_rep_info->work;
 
-  # Create working repository if it don't exist
+  # Create working repository if it doesn't exist
   unless (-e $wiki_work_rep_info->work_tree) {
 
     # git clone
