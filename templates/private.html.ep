@@ -2,11 +2,12 @@
 
   %= include '/include/header', private => 1;
   % my $api = gitprep_api;
+  % my $repo = stash('repo') || $project;
 
   <div class="container">
     <div class="private">
       %= $api->icon('lock', width => 200, height => 200);
-      <br /><%= $project %> is a private repository
+      <br /><%= $repo %> is a private repository
     </div>
   </div>
 

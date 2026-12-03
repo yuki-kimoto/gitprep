@@ -41,7 +41,8 @@
   my $original_rep_info = Gitprep::Repository->new($original_project->{'user.id'}, $original_project->{id});
 
   # Members
-  my $member_projects = app->manager->member_projects($original_rep_info, 'all');
+  my $member_projects = app->manager->member_projects($original_rep_info,
+    scope => 'all');
 
   # Members branches
   for my $member_project (@$member_projects) {

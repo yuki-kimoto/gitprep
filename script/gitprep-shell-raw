@@ -57,16 +57,10 @@ my ($verb, $user_id, $project_id) = parse_ssh_original_command($ssh_original_com
 sanity($project_id);
 my $rep_info = Gitprep::Repository->maybe_wiki($user_id, $project_id);
 
-# Can access
-my $can_access;
-if ($session_user_id eq $user_id) {
-  $can_access = 1;
+# Check access permission.
+if ($app->gitprep_api->project_access_error($rep_info, $session_user_id)) {
+  die qq|User "$session_user_id" can't access repository "$user_id/$project_id.git"\n|
 }
-else {
-  $can_access = $app->gitprep_api->is_collaborator($session_user_id, $rep_info);
-}
-die qq|User "$session_user_id" can't access repository "$user_id/$project_id.git"\n|
-  unless $can_access;
 
 # Prepare hooks execution.
 $manager->prepare_hooks($rep_info, $session_user_id);

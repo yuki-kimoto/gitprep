@@ -76,7 +76,7 @@ sub current_branch {
     open my $fh, '-|', @cmd
       or croak "Can't get current branch: @cmd";
     $branch = <$fh>;
-    chomp $branch;
+    chomp $branch if defined $branch;
   }
 
   return $branch;
