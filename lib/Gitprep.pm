@@ -540,7 +540,7 @@ sub startup {
               # Check existence and access permission.
               my $service = $self->param('service') || '';
               my $errcode = $api->project_access_error($rep_info);
-              $errcode = 404 unless $errcode && -d $rep_info->root;
+              $errcode = 404 unless $errcode || -d $rep_info->root;
               $errcode = 401 if !$errcode && ($service eq 'git-receive-pack' ||
                 defined($self->req->url->to_abs->userinfo));
               return 1 unless $errcode;
