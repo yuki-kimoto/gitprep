@@ -262,7 +262,7 @@ You can use GitPrep via reverse proxy access
 
          ----------------------------     ------------
     ---->| Web Server(Reverse proxy)|---->|GitPrep   |
-    <----| (Apache, etc)            |<----|          |
+    <----| (Apache, nginx, etc)     |<----|          |
          ----------------------------     ------------
 
 I show apache config example.
@@ -326,6 +326,26 @@ Here is the apache configuration example:
         ProxyPreserveHost On
       </Location>
     </VirtualHost>
+
+For nginx, the following block can be included in a server definition:
+
+    location = /gitprep {
+        return 301 $scheme://$http_host/gitprep/;
+    }
+
+    location /gitprep/ {
+        proxy_pass http://localhost:10020/;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-Base /gitprep/;
+
+        # Prevent 413 Request Entity Too Large on big git pushes
+        client_max_body_size 0;
+    }
 
 ### How to import already existing repositories?
 
