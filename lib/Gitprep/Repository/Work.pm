@@ -4,6 +4,7 @@ use strict;
 use warnings;
 
 use Gitprep::Repository;
+use Scalar::Util qw(blessed);
 
 my $home;
 
@@ -13,7 +14,8 @@ sub new {
   my $origin = $self;
 
   $origin = shift if ref($_[0]);
-  $origin = $origin->origin if $origin->isa('Gitprep::Repository::Work');
+  $origin = blessed($origin)? $origin->origin: 'Gitprep::Repository'
+    if $origin->isa('Gitprep::Repository::Work');
   $origin = $origin->new(@_);
 
   return bless {
