@@ -1,0 +1,19 @@
+;;; GitPrep default configuration parameters.
+;;; This is intended to provide defaults for a specific installation and
+;;; let user-specific parameters be overriden in gitprep.conf.
+;;; Do not change unless you know what you are doing.
+
+[basic]
+authorized_keys_file=.ssh/authorized_keys
+hide_from_public=0
+log_level=trace
+scp_url=1
+show_emails=1
+site_url=https://please.set.me.up
+tags_limit=1000
+
+[hypnotoad]
+listen=http://127.0.0.1:10020
+
+[smtp]
+SSL_verify_mode=SSL_VERIFY_PEER SSL_VERIFY_HOST

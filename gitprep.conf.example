@@ -1,4 +1,5 @@
 ;;; GitPrep configuration file
+;;; See gitprep.defaults for default values.
 
 [basic]
 ;;; A secret passphrase to randomize several things.
@@ -14,16 +15,16 @@
 ;;; the root of the gitprep service. The userinfo, query and fragment parts are
 ;;; ignored.
 ;;; Not defining it disables notifications.
-site_url=https://please.change.me
+; site_url=http://gitprep.domain.net
 
 ;;; SSH port (default: 22)
 ;;; This value is used by ssh git repository URL.
 ; ssh_port=55555
 
 ;;; SSH repository url base
-;;; For exampke, If you set this value to /~/git, SSH repository url become
+;;; For example, If you set this value to /~/git, SSH repository url become
 ;;; ssh://kimoto@59.106.185.196/~/git/kimoto/gitprep.git
-;;; ~ is expaned to user home directory automatically
+;;; ~ is expanded to user home directory automatically
 ; ssh_rep_url_base=/~/git
 
 ;;; Use scp-like pseudo-urls rather than true SSH urls when possible.
@@ -35,7 +36,7 @@ site_url=https://please.change.me
 ;;; home directory and is thus stripped off to the benefit of a relative path.
 ;;; Taking the example above, the resulting pseudo-url will be:
 ;;; kimoto@59.106.185.196:git/kimoto/gitprep.git
-scp_url=1
+; scp_url=0
 
 ;;; SSH user for git URLs (default: user running server)
 ; ssh_user=mygit
@@ -45,17 +46,18 @@ scp_url=1
 ;;; from PATH enviroment variable or /usr/bin/git or /usr/local/bin/git
 ; git_bin=/usr/local/bin/git
 
-;;; Tags limit (default:1000)
-; tags_limit=1000
+;;; Tags limit
+; tags_limit=500
 
-;;; authorized_keys file for public key authentication via ssh.
-;;; default is "$ENV{HOME}/.ssh/authorized_keys"
+;;; authorized_keys file path for public key authentication via ssh.
+;;; If relative, it is referenced from $ENV{HOME}.
 ; authorized_keys_file=/home/gitprep/.ssh/authorized_keys
 
-;;; hide all repositories until user logs in (default: 0)
+;;; hide all repositories until user logs in.
 ; hide_from_public=1
-;;; show emails in the public user profile; default is hidden.
-show_emails=1
+
+;;; show emails in the public user profile.
+; show_emails=0
 
 ;;; log files
 ; mojo_log_file_path=/home/gitgui/gitprep/log/production.log
@@ -72,18 +74,23 @@ show_emails=1
 ; reset_password=1
 
 [hypnotoad]
-;;; Listen URL (default: http://*:10020)
+;;; Listen URLs.
 ; listen=http://127.0.0.1:10020,\
 ; https://127.0.0.1:10443?cert=/path/to/servercert.crt&\
 ; key=/path/to/servercert.key&\
 ; ca=/path/to/ca-bundle.crt
-listen=http://127.0.0.1:10020
+
+;;; Hypnotoad pid file.
+; pid_file=/run/gitprep/pid.file
+
+;;; Number of concurrent workers.
+; workers=1
 
 [reverse_proxy]
-;;; Reverse proxy support (default: 0)
+;;; Reverse proxy support.
 ; on=1
 
-;;; Reverse proxy path depth (default: none)
+;;; Reverse proxy path depth.
 ;;; If proxy path is http://somehost.com/foo, you set path_depth to 1.
 ;;; If proxy path is http://somehost.com/foo/bar, you set path_depth to 2.
 ; path_depth=1
@@ -96,7 +103,7 @@ listen=http://127.0.0.1:10020
 ; from=no-reply@gitprep.org
 
 ;;; Dummy (i.e. no reply) visible recipient e-mail address.
-;;; Default: "undisclosed-recipients:;".
+;;; If not defined, use "undisclosed-recipients:;".
 ; to=no-reply@gitprep.org
 
 [sendmail]

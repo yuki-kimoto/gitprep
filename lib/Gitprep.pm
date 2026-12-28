@@ -132,6 +132,9 @@ sub _http_authenticate {
 sub startup {
   my $self = shift;
 
+  # Default configuration.
+  $self->plugin('INIConfig', {ext => 'defaults'});
+
   # Config file
   $self->plugin('INIConfig', {ext => 'conf'});
 
@@ -163,7 +166,7 @@ sub startup {
   }
 
   # Listen
-  my $listen = $conf->{hypnotoad}{listen} ||= ['http://*:10020'];
+  my $listen = $conf->{hypnotoad}{listen};
   $listen = [split /,/, $listen] unless ref $listen eq 'ARRAY';
   $conf->{hypnotoad}{listen} = $listen;
 
