@@ -874,6 +874,7 @@ sub startup {
   # Check CSRF token.
   $self->helper(csrf_error => sub {
     my $c = shift;
+    return 0 if $c->app->{no_csrf_error};       # When testing.
     my $v = $c->validation;
     return 0 unless $v->csrf_protect->has_error('csrf_token');
     $c->html_forbidden(message => 'Bad CSRF token');

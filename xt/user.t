@@ -5,7 +5,7 @@ use warnings;
 use FindBin;
 use utf8;
 use lib "$FindBin::Bin/../lib";
-use lib "$FindBin::Bin/../extlib/lib/perl5";
+#use lib "$FindBin::Bin/../extlib/lib/perl5";
 use File::Path 'rmtree';
 use Encode qw/encode decode/;
 use Mojo::Server;
@@ -13,17 +13,44 @@ use Mojo::Server;
 use Test::Mojo;
 
 # Data directory
-my $data_dir =  $ENV{GITPREP_DATA_DIR} = "$FindBin::Bin/user";
+my $data_dir = "$FindBin::Bin/user";
 
 # Test DB
 my $db_file = "$data_dir/gitprep.db";
 
+# Create database.
+system("$FindBin::Bin/../setup_database", $db_file) == 0
+  or die "Can't setup $db_file";
+
+# Populate test configuration file.
+my $config_file = "$data_dir/config";
+my $ini = "$FindBin::Bin/../script/ini";
+if (system($ini, '--set', $config_file, 'paths', 'data', $data_dir) ||
+    system($ini, '--set', $config_file, 'paths', 'database', $db_file)) {
+  die "Cannot preset configuration file $config_file";
+}
+
 # Test Repository home
 my $rep_home = "$data_dir/rep";
 
+$ENV{GITPREP_CONFIG} = $config_file;
 $ENV{GITPREP_NO_MYCONFIG} = 1;
 
 use Gitprep;
+
+my $git_bin = 'git';
+
+sub post_ok {
+  my $t = shift;
+  my $app = $t->app;
+  $app->{no_csrf_error} = 0;
+  $t->post_ok(@_);
+  $t->content_like(qr/Bad CSRF token/, 'CSRF');
+  $app->{no_csrf_error} = 1;
+  $t->post_ok(@_);
+  $app->{no_csrf_error} = 0;
+  return $t;
+}
 
 note 'Start page';
 {
@@ -32,6 +59,7 @@ note 'Start page';
   system("$FindBin::Bin/../setup_database", $db_file) == 0
     or die "Can't setup $db_file";
   my $app = Mojo::Server->new->load_app("$FindBin::Bin/../script/gitprep");
+  $git_bin = $app->git->bin;
 
   my $t = Test::Mojo->new($app);
   $t->ua->max_redirects(3);
@@ -45,23 +73,23 @@ note 'Start page';
   $t->content_like(qr/Create Admin User/);
 
   # Password is empty
-  $t->post_ok('/_start?op=create', form => {password => ''});
+  post_ok($t, '/_start?op=create', form => {password => ''});
   $t->content_like(qr/Password is empty/);
 
   # Password contains invalid character
-  $t->post_ok('/_start?op=create', form => {password => "\t"});
+  post_ok($t, '/_start?op=create', form => {password => "\t"});
   $t->content_like(qr/Password contains invalid character/);
 
   # Both passwords mismatch
-  $t->post_ok('/_start?op=create', form => {password => 'a', password2 => 'b'});
+  post_ok($t, '/_start?op=create', form => {password => 'a', password2 => 'b'});
   $t->content_like(qr/Both passwords/);
 
   # Create admin user
-  $t->post_ok('/_start?op=create', form => {password => 'a', password2 => 'a'});
+  post_ok($t, '/_start?op=create', form => {password => 'a', password2 => 'a'});
   $t->content_like(qr/Login page/);
 
-  # Admin user already exists(Redirect to top page)
-  $t->post_ok('/_start?op=create', form => {password => 'a', password2 => 'a'});
+  # Admin user already exists (Redirect to top page)
+  post_ok($t, '/_start?op=create', form => {password => 'a', password2 => 'a'});
   $t->content_like(qr/Users/);
 }
 
@@ -77,7 +105,7 @@ note 'Admin page';
   $t->ua->max_redirects(3);
 
   # Create admin user
-  $t->post_ok('/_start?op=create', form => {password => 'a', password2 => 'a'});
+  post_ok($t, '/_start?op=create', form => {password => 'a', password2 => 'a'});
   $t->content_like(qr/Login page/);
 
   # Page access
@@ -85,16 +113,16 @@ note 'Admin page';
   $t->content_like(qr/Login page/);
 
   # Login fail
-  $t->post_ok('/_login?op=login', form => {id => 'admin', password => 'b'});
+  post_ok($t, '/_login?op=login', form => {id => 'admin', password => 'b'});
   $t->content_like(qr/User name or password is wrong/);
 
   # Login success
-  $t->post_ok('/_login?op=login', form => {id => 'admin', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'admin', password => 'a'});
   $t->content_like(qr/Admin/);
 
   note 'Admin page - top';
   {
-    $t->post_ok('/_admin');
+    $t->get_ok('/_admin');
     $t->content_like(qr/Admin/);
   }
 
@@ -111,31 +139,31 @@ note 'Admin page';
     $t->content_like(qr/Create User/);
 
     # User name is empty
-    $t->post_ok('/_admin/user/create?op=create', form => {id => ''});
+    post_ok($t, '/_admin/user/create?op=create', form => {id => ''});
     $t->content_like(qr/User id is empty/);
 
     # User name contain invalid character
-    $t->post_ok('/_admin/user/create?op=create', form => {id => '&'});
+    post_ok($t, '/_admin/user/create?op=create', form => {id => '&'});
     $t->content_like(qr/User id contain invalid character/);
 
     # User name is too long
-    $t->post_ok('/_admin/user/create?op=create', form => {id => 'a' x 21});
+    post_ok($t, '/_admin/user/create?op=create', form => {id => 'a' x 21});
     $t->content_like(qr/User id is too long/);
 
     # Password is empty
-    $t->post_ok('/_admin/user/create?op=create', form => {id => 'a', password => ''});
+    post_ok($t, '/_admin/user/create?op=create', form => {id => 'a', password => ''});
     $t->content_like(qr/Password is empty/);
 
     # Password contain invalid character
-    $t->post_ok('/_admin/user/create?op=create', form => {id => 'a', password => "\t"});
+    post_ok($t, '/_admin/user/create?op=create', form => {id => 'a', password => "\t"});
     $t->content_like(qr/Password contain invalid character/);
 
     # Both passwords mismatch
-    $t->post_ok('/_admin/user/create?op=create', form => {id => 'a', password => 'a', password2 => 'b'});
+    post_ok($t, '/_admin/user/create?op=create', form => {id => 'a', password => 'a', password2 => 'b'});
     $t->content_like(qr/Both passwords/);
 
     # Create user
-    $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto', name => 'Kimoto', email => 'kimoto@gitprep.example', password => 'a', password2 => 'a'});
+    post_ok($t, '/_admin/user/create?op=create', form => {id => 'kimoto', name => 'Kimoto', email => 'kimoto@gitprep.example', password => 'a', password2 => 'a'});
     $t->content_like(qr/Success.*created/);
   }
 
@@ -154,30 +182,30 @@ note 'Admin page';
     $t->content_like(qr/kimoto/);
 
     # Password is empty
-    $t->post_ok('/reset-password?user=kimoto&op=reset', form => {password => ''});
+    post_ok($t, '/reset-password?user=kimoto&op=reset', form => {password => ''});
     $t->content_like(qr/Password is empty/);
 
     # Password contains invalid character
-    $t->post_ok('/reset-password?user=kimoto&op=reset', form => {password => "\t"});
+    post_ok($t, '/reset-password?user=kimoto&op=reset', form => {password => "\t"});
     $t->content_like(qr/Password contains invalid character/);
 
     # Both passwords mismatch
-    $t->post_ok('/reset-password?user=kimoto&op=reset', form => {password => 'a', password2 => 'b'});
+    post_ok($t, '/reset-password?user=kimoto&op=reset', form => {password => 'a', password2 => 'b'});
     $t->content_like(qr/Both passwords/);
 
     # Reset password
-    $t->post_ok('/reset-password?user=kimoto&op=reset', form => {password => 'a', password2 => 'a'});
+    post_ok($t, '/reset-password?user=kimoto&op=reset', form => {password => 'a', password2 => 'a'});
     $t->content_like(qr/Success.*changed/);
   }
 
   note 'Admin page - Update user';
   {
     # Create user
-    $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto-update', name => 'Kimoto-Update', email => 'kimoto-update@gitprep.example', password => 'a', password2 => 'a'});
+    post_ok($t, '/_admin/user/create?op=create', form => {id => 'kimoto-update', name => 'Kimoto-Update', email => 'kimoto-update@gitprep.example', password => 'a', password2 => 'a'});
     $t->content_like(qr/kimoto-update/);
 
     # Update user
-    $t->post_ok('/_admin/user/update?op=update', form => {id => 'kimoto-update', name => 'Kimoto-Update2', email => 'kimoto-update2@gitprep.example'});
+    post_ok($t, '/_admin/user/update?op=update', form => {id => 'kimoto-update', name => 'Kimoto-Update2', email => 'kimoto-update2@gitprep.example'});
     $t->content_like(qr/Kimoto-Update2/);
     $t->content_like(qr/kimoto-update2\@gitprep\.example/);
   }
@@ -185,17 +213,17 @@ note 'Admin page';
   note 'Admin page - Delete user';
   {
     # Create user
-    $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto-tmp', email => 'kimoto-tmp@gitprep.example', password => 'a', password2 => 'a'});
+    post_ok($t, '/_admin/user/create?op=create', form => {id => 'kimoto-tmp', email => 'kimoto-tmp@gitprep.example', password => 'a', password2 => 'a'});
     $t->content_like(qr/kimoto-tmp/);
     $t->get_ok('/_admin/users');
     $t->content_like(qr/kimoto-tmp/);
 
-    # User not exists
-    $t->post_ok('/_admin/users?op=delete', form => {user => 'kimoto-notting'});
+    # User does not exist
+    post_ok($t, '/_admin/users?op=delete', form => {user => 'kimoto-notting'});
     $t->content_like(qr/Internal/);
 
-    # User not exists
-    $t->post_ok('/_admin/users?op=delete', form => {user => 'kimoto-tmp'});
+    # User does not exist
+    post_ok($t, '/_admin/users?op=delete', form => {user => 'kimoto-tmp'});
     $t->content_like(qr/User.*deleted/);
     $t->get_ok('/_admin/users');
     $t->content_unlike(qr/kimoto-tmp/);
@@ -203,8 +231,9 @@ note 'Admin page';
 
   note 'logout';
   $t->get_ok('/_logout');
-  $t->get_ok('/_admin');
   $t->content_like(qr/Users/);
+  $t->get_ok('/_admin');
+  $t->content_like(qr/Login/);
 }
 
 note 'Reset password';
@@ -219,52 +248,52 @@ note 'Reset password';
   $t->ua->max_redirects(3);
 
   # Create admin user
-  $t->post_ok('/_start?op=create', form => {password => 'a', password2 => 'a'});
+  post_ok($t, '/_start?op=create', form => {password => 'a', password2 => 'a'});
   $t->content_like(qr/Login page/);;
 
-  # Not loing user can't access
+  # Anonymous user can't access
   $t->get_ok('/reset-password');
   $t->content_like(qr/Users/);
 
-  # Cnahge password(reset_password conf on)
+  # Change password (reset_password conf on)
   $app->config->{admin}{reset_password} = 1;
   $t->get_ok('/reset-password');
   $t->content_like(qr/Reset Password/);
-  $t->post_ok('/reset-password?op=reset', form => {password => 'b', password2 => 'b'});
+  post_ok($t, '/reset-password?op=reset', form => {password => 'b', password2 => 'b'});
   $t->content_like(qr/Success.*changed/);
   $app->config->{admin}{reset_password} = 0;
 
   # Login success
-  $t->post_ok('/_login?op=login', form => {id => 'admin', password => 'b'});
+  post_ok($t, '/_login?op=login', form => {id => 'admin', password => 'b'});
   $t->content_like(qr/Admin/);
 
   # Create user
-  $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto1', email => 'kimoto1@gitprep.example', password => 'a', password2 => 'a'});
+  post_ok($t, '/_admin/user/create?op=create', form => {id => 'kimoto1', email => 'kimoto1@gitprep.example', password => 'a', password2 => 'a'});
   $t->content_like(qr/kimoto1/);
-  $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto2', email => 'kimoto2@gitprep.example', password => 'a', password2 => 'a'});
+  post_ok($t, '/_admin/user/create?op=create', form => {id => 'kimoto2', email => 'kimoto2@gitprep.example', password => 'a', password2 => 'a'});
   $t->content_like(qr/kimoto2/);
 
   # Logout
   $t->get_ok('/_logout');
 
   # Login as kimoto
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto1', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto1', password => 'a'});
   $t->get_ok('/')->content_like(qr/kimoto1/);
 
   # Don't change other user password
   $t->get_ok('/reset-password?user=kimoto2');
   $t->content_like(qr/Users/);
-  $t->post_ok('/reset-password?user=kimoto2&op=reset', form => {password => 'b', password2 => 'b'});
+  post_ok($t, '/reset-password?user=kimoto2&op=reset', form => {password => 'b', password2 => 'b'});
   $t->content_like(qr/Users/);
 
   # Reset password
   $t->get_ok('/reset-password?user=kimoto1');
   $t->content_like(qr/Reset Password/);
-  $t->post_ok('/reset-password?user=kimoto1&op=reset', form => {password => 'b', password2 => 'b'});
+  post_ok($t, '/reset-password?user=kimoto1&op=reset', form => {password => 'b', password2 => 'b'});
 
   # Login as kimoto
   $t->get_ok('/_logout');
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto1', password => 'b'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto1', password => 'b'});
   $t->get_ok('/')->content_like(qr/kimoto1/);
 }
 
@@ -281,20 +310,20 @@ note 'Profile';
   $t->ua->max_redirects(3);
 
   # Create admin user
-  $t->post_ok('/_start?op=create', form => {password => 'a', password2 => 'a'});
+  post_ok($t, '/_start?op=create', form => {password => 'a', password2 => 'a'});
   $t->content_like(qr/Login page/);
 
   # Login as admin
-  $t->post_ok('/_login?op=login', form => {id => 'admin', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'admin', password => 'a'});
 
   # Create user
-  $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto1', email => 'kimoto1@gitprep.example', password => 'a', password2 => 'a'});
+  post_ok($t, '/_admin/user/create?op=create', form => {id => 'kimoto1', email => 'kimoto1@gitprep.example', password => 'a', password2 => 'a'});
   $t->content_like(qr/kimoto1/);
-  $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto2', email => 'kimoto2@gitprep.example', password => 'a', password2 => 'a'});
+  post_ok($t, '/_admin/user/create?op=create', form => {id => 'kimoto2', email => 'kimoto2@gitprep.example', password => 'a', password2 => 'a'});
   $t->content_like(qr/kimoto2/);
 
   # Login as kimoto1
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto1', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto1', password => 'a'});
 
   # Profile
   $t->get_ok('/kimoto1/_settings');
@@ -314,10 +343,10 @@ note 'Profile';
     $t->get_ok('/_logout');
     $t->get_ok('/_new');
     $t->content_like(qr/Users/);
-    $t->post_ok('/_login?op=login', form => {id => 'kimoto1', password => 'a'});
+    post_ok($t, '/_login?op=login', form => {id => 'kimoto1', password => 'a'});
 
     # Create repository
-    $t->post_ok('/_new?op=create', form => {project => 't1', description => 'Hello'});
+    post_ok($t, '/_new?op=create', form => {project => 't1', description => 'Hello'});
     $t->content_like(qr/Create a new repository on the command line/);
     $t->content_like(qr/t1\.git/);
     $t->content_like(qr/Hello/);
@@ -325,13 +354,13 @@ note 'Profile';
     ok(-f "$rep_home/kimoto1/t1.git/hooks/post-update");
 
     # Create repository(first character is .)
-    $t->post_ok('/_new?op=create', form => {project => '.dot', description => 'Dot'});
+    post_ok($t, '/_new?op=create', form => {project => '.dot', description => 'Dot'});
     $t->content_like(qr/Create a new repository on the command line/);
     $t->content_like(qr/\.dot\.git/);
     $t->content_like(qr/Dot/);
 
     # Create repository(with readme)
-    $t->post_ok('/_new?op=create', form => {project => 't2', description => 'Hello', readme => 1});
+    post_ok($t, '/_new?op=create', form => {project => 't2', description => 'Hello', readme => 1});
     $t->content_like(qr/first commit/);
     $t->content_like(qr/t2\.git/);
     $t->content_like(qr/README\.md/);
@@ -347,7 +376,7 @@ note 'Profile';
     $t->content_like(qr/Settings/);
 
     # Create repository(with private)
-    $t->post_ok('/_new?op=create', form => {project => 't_private', private => 1});
+    post_ok($t, '/_new?op=create', form => {project => 't_private', private => 1});
     $t->content_like(qr/t_private\.git/);
     $t->content_like(qr/icon-lock/);
   }
@@ -357,29 +386,29 @@ note 'Profile';
     note 'Rename project';
     {
       # Empty
-      $t->post_ok('/kimoto1/t2/settings?op=rename-project', form => {});
+      post_ok($t, '/kimoto1/t2/settings?op=rename-project', form => {});
       $t->content_like(qr/Repository name is empty/);
 
       # Invalid character
-      $t->post_ok('/kimoto1/t2/settings?op=rename-project', form => {'to-project' => '&'});
+      post_ok($t, '/kimoto1/t2/settings?op=rename-project', form => {'to-project' => '&'});
       $t->content_like(qr/Repository name contains invalid character\(s\) or is reserved/);
 
       # Rename project
-      $t->post_ok('/kimoto1/t2/settings?op=rename-project', form => {'to-project' => 't3'});
+      post_ok($t, '/kimoto1/t2/settings?op=rename-project', form => {'to-project' => 't3'});
       $t->content_like(qr/Repository name is renamed to t3/);
-      $t->post_ok('/kimoto1/t3/settings?op=rename-project', form => {'to-project' => 't2'});
+      post_ok($t, '/kimoto1/t3/settings?op=rename-project', form => {'to-project' => 't2'});
       $t->content_like(qr/Repository name is renamed to t2/);
     }
 
     note 'Change description';
     {
       # Change description(t1)
-      $t->post_ok("/kimoto1/t1/settings?op=change-description", form => {description => 'あああ'});
+      post_ok($t, "/kimoto1/t1/settings?op=change-description", form => {description => 'あああ'});
       $t->content_like(qr/Description is changed/);
       $t->content_like(qr/あああ/);
 
       # Change description(t2)
-      $t->post_ok("/kimoto1/t2/settings?op=change-description", form => {description => 'いいい'});
+      post_ok($t, "/kimoto1/t2/settings?op=change-description", form => {description => 'いいい'});
       $t->content_like(qr/Description is changed/);
       $t->content_like(qr/いいい/);
     }
@@ -395,18 +424,20 @@ note 'Profile';
       system($cmd) == 0 or die "Can't execute git branch";
       $t->get_ok('/kimoto1/t2/settings');
       $t->content_like(qr/b1/);
-      $t->post_ok("/kimoto1/t2/settings?op=save-settings", form => {'default-branch' => 'b1'});
+      post_ok($t, "/kimoto1/t2/settings?op=save-settings", form => {'default-branch' => 'b1'});
       $t->content_like(qr/Settings is saved/);
-      my $changed = $t->app->dbi->model('project')->select(
-        'default_branch',
-        where => {user => $app->gitprep_api->get_user_row_id('kimoto1'), id => 't2'}
-      )->value;
+      open my $fh, '-|', ($git_bin, "--git-dir=$rep_home/kimoto1/t2.git",
+                          'symbolic-ref', '--short', 'HEAD') or
+        die "Can't execute git symbolic-ref";
+      my $changed = <$fh> // '';
+      close $fh;
+      chomp $changed;
       is($changed, 'b1');
     }
 
     note 'Delete project';
     {
-      $t->post_ok('/kimoto1/t1/settings?op=delete-project');
+      post_ok($t, '/kimoto1/t1/settings?op=delete-project');
       $t->content_like(qr/Repository t1 is deleted/);
       $t->get_ok('/kimoto1');
       $t->content_unlike(qr/t1/);
@@ -423,23 +454,36 @@ note 'fork';
   my $t = Test::Mojo->new($app);
   $t->ua->max_redirects(3);
 
-  # Don't logind
+  # Not logged in
   $t->get_ok("/kimoto1/t2/fork");
   $t->content_like(qr/Users/);
 
   # Login as kimoto2
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto2', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto2', password => 'a'});
 
-  # Fork kimoto1/t2
+  # Request fork of kimoto1/t2
   $t->get_ok("/kimoto1/t2/fork");
-  $t->content_like(qr#Repository is forked from /kimoto1/t2#);
+  $t->content_like(qr(Create a new fork));
   $t->content_like(qr/いいい/);
 
-  # Fork kimoto1/t2 again
+  # Fork kimoto1/t2
+  post_ok($t, '/kimoto1/t2/fork', form => {op => 'fork',
+                                           forked_project_id => 't2',
+                                           description => qr/いいい/,
+                                           single => 'yes'});
+  $t->content_like(qr#Repository forked from kimoto1/t2#);
+  $t->content_like(qr/いいい/);
+
+  # Request forking kimoto1/t2 again
   $t->get_ok("/kimoto1/t2/fork");
-  $t->content_like(qr/forked from/);
-  $t->content_like(qr#kimoto1/t2#);
-  $t->content_unlike(qr/Repository is forked from/);
+  $t->content_like(qr(Instead of forking again, you might consider reusing));
+
+  # Try forking kimoto1/t2 anyway with the same name.
+  post_ok($t, '/kimoto1/t2/fork', form => {op => 'fork',
+                                           forked_project_id => 't2',
+                                           description => qr/いいい/,
+                                           single => 'yes'});
+  $t->content_like(qr#The repository t2 already exists on this account#);
 }
 
 note 'Network';
@@ -454,11 +498,11 @@ note 'Network';
   $t->get_ok("/kimoto1/t2/network");
   $t->content_like(qr/Members of the t2/);
   $t->content_like(qr/My branch.*kimoto1.*t2.*master/s);
-  $t->content_like(qr/Member branch.*kimoto2.*t2.*master/s);
+  $t->content_like(qr/Member branch.*kimoto2.*t2.*b1/s);
 
   note 'Graph';
   {
-    $t->get_ok("/kimoto1/t2/network/graph/master...kimoto2/t2/master");
+    $t->get_ok("/kimoto1/t2/network/graph/master...kimoto2/t2/b1");
     $t->content_like(qr/Graph/);
     $t->content_like(qr/first commit/);
   }
@@ -479,12 +523,12 @@ note 'Delete branch';
   $t->content_unlike(qr/Delete branch/);
 
   # Can't delete branch when no login
-  $t->post_ok('/kimoto1/t2/branches?op=delete', form => {branch => 'tmp_branch'})
+  post_ok($t, '/kimoto1/t2/branches?op=delete', form => {branch => 'tmp_branch'})
     ->content_like(qr/Users/);
 
 
   # Login as kimoto1
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto1', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto1', password => 'a'});
   my $cmd = "git --git-dir=$rep_home/kimoto1/t2.git branch tmp_branch";
   system($cmd) == 0 or die "Can't execute git branch";
   $t->get_ok("/kimoto1/t2/branches");
@@ -492,8 +536,8 @@ note 'Delete branch';
   $t->content_like(qr/tmp_branch/);
 
   # Delete branch
-  $t->post_ok('/kimoto1/t2/branches?op=delete', form => {branch => 'tmp_branch'});
-  $t->content_like(qr/Branch tmp_branch is deleted/);
+  post_ok($t, '/kimoto1/t2/branches?op=delete', form => {branch => 'tmp_branch'});
+  $t->content_like(qr/Branch tmp_branch has been deleted/);
   $t->get_ok('/kimoto1/t2/branches');
   $t->content_unlike(qr/tmp_branch/);
 }
@@ -511,29 +555,29 @@ note 'Private repository and collaborator';
   $t->ua->max_redirects(3);
 
   # Create admin user
-  $t->post_ok('/_start?op=create', form => {password => 'a', password2 => 'a'});
+  post_ok($t, '/_start?op=create', form => {password => 'a', password2 => 'a'});
   $t->content_like(qr/Login page/);
 
   # Login success
-  $t->post_ok('/_login?op=login', form => {id => 'admin', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'admin', password => 'a'});
   $t->content_like(qr/Admin/);
 
   # Create user
-  $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto', email => 'kimoto@gitprep.example', password => 'a', password2 => 'a'});
+  post_ok($t, '/_admin/user/create?op=create', form => {id => 'kimoto', email => 'kimoto@gitprep.example', password => 'a', password2 => 'a'});
   $t->content_like(qr/Success.*created/);
-  $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto2', email => 'kimoto2@gitprep.example', password => 'a', password2 => 'a'});
+  post_ok($t, '/_admin/user/create?op=create', form => {id => 'kimoto2', email => 'kimoto2@gitprep.example', password => 'a', password2 => 'a'});
   $t->content_like(qr/Success.*created/);
 
   # Login as kimoto
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto', password => 'a'});
   $t->get_ok('/')->content_like(qr/kimoto/);
 
   # Create repository
-  $t->post_ok('/_new?op=create', form => {project => 't1', description => 'Hello', readme => 1});
+  post_ok($t, '/_new?op=create', form => {project => 't1', description => 'Hello', readme => 1});
   $t->content_like(qr/README/);
 
   # Check private repository
-  $t->post_ok("/kimoto/t1/settings?op=save-settings", form => {private => 1});
+  post_ok($t, "/kimoto/t1/settings?op=save-settings", form => {private => 1});
   $t->content_like(qr/Settings is saved/);
   my $is_private = $t->app->dbi->model('project')->select(
     'private',
@@ -546,23 +590,23 @@ note 'Private repository and collaborator';
   $t->content_like(qr/README/);
 
   # Login as kimoto2
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto2', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto2', password => 'a'});
   $t->get_ok('/')->content_like(qr/kimoto2/);
 
   # Can't access private repository
   $t->get_ok("/kimoto/t1");
-  $t->content_like(qr/t1 is private repository/);
+  $t->content_like(qr/t1 is a private repository/);
 
   # Login as kimoto
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto', password => 'a'});
   $t->get_ok('/')->content_like(qr/kimoto/);
 
   # Add collaborator
-  $t->post_ok("/kimoto/t1/settings/collaboration?op=add", form => {collaborator => 'kimoto2'});
+  post_ok($t, "/kimoto/t1/settings/collaboration?op=add", form => {collaborator => 'kimoto2'});
   $t->content_like(qr/Collaborator kimoto2 is added/);
 
   # Login as kimoto2
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto2', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto2', password => 'a'});
   $t->get_ok('/')->content_like(qr/kimoto2/);
 
   # Can access private repository from collaborator
@@ -570,18 +614,18 @@ note 'Private repository and collaborator';
   $t->content_like(qr/README/);
 
   # Login as kimoto
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto', password => 'a'});
   $t->get_ok('/')->content_like(qr/kimoto/);
 
   # Delete collaborator
-  $t->post_ok("/kimoto/t1/settings/collaboration?op=remove", form => {collaborator => 'kimoto2'});
+  post_ok($t, "/kimoto/t1/settings/collaboration?op=remove", form => {collaborator => 'kimoto2'});
   $t->content_like(qr/Collaborator kimoto2 is removed/);
 
   # Login as kimoto2
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto2', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto2', password => 'a'});
   $t->get_ok('/')->content_like(qr/kimoto2/);
 
   # Can't access private repository
   $t->get_ok("/kimoto/t1");
-  $t->content_like(qr/t1 is private repository/);
+  $t->content_like(qr/t1 is a private repository/);
 }

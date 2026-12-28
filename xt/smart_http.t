@@ -5,7 +5,7 @@ use warnings;
 use FindBin;
 use utf8;
 use lib "$FindBin::Bin/../lib";
-use lib "$FindBin::Bin/../extlib/lib/perl5";
+#use lib "$FindBin::Bin/../extlib/lib/perl5";
 use File::Path 'rmtree';
 use Encode qw/encode decode/;
 use MIME::Base64 'encode_base64';
@@ -13,17 +13,42 @@ use MIME::Base64 'encode_base64';
 use Test::Mojo;
 
 # Data directory
-my $data_dir =  $ENV{GITPREP_DATA_DIR} = "$FindBin::Bin/smart_http";
+my $data_dir = "$FindBin::Bin/smart_http";
 
 # Test DB
 my $db_file = "$data_dir/gitprep.db";
 
+# Create database.
+system("$FindBin::Bin/../setup_database", $db_file) == 0
+  or die "Can't setup $db_file";
+
+# Populate test configuration file.
+my $config_file = "$data_dir/config";
+my $ini = "$FindBin::Bin/../script/ini";
+if (system($ini, '--set', $config_file, 'paths', 'data', $data_dir) ||
+    system($ini, '--set', $config_file, 'paths', 'database', $db_file)) {
+  die "Cannot preset configuration file $config_file";
+}
+
 # Test Repository home
 my $rep_home = "$data_dir/rep";
 
+$ENV{GITPREP_CONFIG} = $config_file;
 $ENV{GITPREP_NO_MYCONFIG} = 1;
 
 use Gitprep;
+
+sub post_ok {
+  my $t = shift;
+  my $app = $t->app;
+  $app->{no_csrf_error} = 0;
+  $t->post_ok(@_);
+  $t->content_like(qr/Bad CSRF token/, 'CSRF');
+  $app->{no_csrf_error} = 1;
+  $t->post_ok(@_);
+  $app->{no_csrf_error} = 0;
+  return $t;
+}
 
 note 'Smart HTTP';
 {
@@ -38,23 +63,23 @@ note 'Smart HTTP';
   $t->ua->max_redirects(3);
 
   # Create admin user
-  $t->post_ok('/_start?op=create', form => {password => 'a', password2 => 'a'});
+  post_ok($t, '/_start?op=create', form => {password => 'a', password2 => 'a'});
   $t->content_like(qr/Login page/);
 
   # Login success
-  $t->post_ok('/_login?op=login', form => {id => 'admin', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'admin', password => 'a'});
   $t->content_like(qr/Admin/);
 
   # Create user
-  $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto', email => 'kimoto@foo.com', password => 'a', password2 => 'a'});
+  post_ok($t, '/_admin/user/create?op=create', form => {id => 'kimoto', email => 'kimoto@foo.com', password => 'a', password2 => 'a'});
   $t->content_like(qr/Success.*created/);
 
   # Login as kimoto
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto', password => 'a'});
   $t->get_ok('/')->content_like(qr/kimoto/);
 
   # Create repository
-  $t->post_ok('/_new?op=create', form => {project => 't1', description => 'Hello', readme => 1});
+  post_ok($t, '/_new?op=create', form => {project => 't1', description => 'Hello', readme => 1});
   $t->content_like(qr/README/);
 
   # info/refs
@@ -92,11 +117,11 @@ note 'Smart HTTP';
   $t->get_ok('/kimoto/t1.git/info/refs?service=git-receive-pack');
   $t->status_is(401);
 
-  # /info/refs recieve-pack request
+  # /info/refs receive-pack request
   $t->get_ok(
     '/kimoto/t1.git/info/refs?service=git-receive-pack',
     {
-      Authorization => 'Basic ' . encode_base64('kimoto:a')
+      Authorization => 'Basic ' . encode_base64('kimoto:a', '')
     }
   );
   $t->header_is("Content-Type", "application/x-git-receive-pack-advertisement");
@@ -109,9 +134,10 @@ note 'Smart HTTP';
   $t->post_ok(
     '/kimoto/t1.git/git-receive-pack',
     {
-      'Content-Type' => 'application/x-git-receive-pack-request',
-      Content => '00810000000000000000000000000000000000000000 6410316f2ed260666a8a6b9a223ad3c95d7abaed refs/tags/v1.0. report-status side-band-64k0000'
-    }
+      Authorization => 'Basic ' . encode_base64('kimoto:a', ''),
+      'Content-Type' => 'application/x-git-receive-pack-request'
+    },
+    '00810000000000000000000000000000000000000000 6410316f2ed260666a8a6b9a223ad3c95d7abaed refs/tags/v1.0. report-status side-band-64k0000'
   );
   $t->status_is(200);
   $t->content_type_is('application/x-git-receive-pack-result');
@@ -126,10 +152,9 @@ EOS
     $t->post_ok(
       '/kimoto/t1.git/git-upload-pack',
       {
-        'Content-Type' => 'application/x-git-upload-pack-request',
-        'Content-Length' => 174,
-        'Content'        => $content
-      }
+        'Content-Type' => 'application/x-git-upload-pack-request'
+      },
+      $content
     );
     $t->status_is(200);
     $t->content_type_is('application/x-git-upload-pack-result');
@@ -149,36 +174,36 @@ note 'Private repository and collaborator';
   $t->ua->max_redirects(3);
 
   # Create admin user
-  $t->post_ok('/_start?op=create', form => {password => 'a', password2 => 'a'});
+  post_ok($t, '/_start?op=create', form => {password => 'a', password2 => 'a'});
   $t->content_like(qr/Login page/);
 
   # Login success
-  $t->post_ok('/_login?op=login', form => {id => 'admin', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'admin', password => 'a'});
   $t->content_like(qr/Admin/);
 
   # Create user
-  $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto', email => 'kimoto@foo.com', password => 'a', password2 => 'a'});
+  post_ok($t, '/_admin/user/create?op=create', form => {id => 'kimoto', email => 'kimoto@foo.com', password => 'a', password2 => 'a'});
   $t->content_like(qr/Success.*created/);
-  $t->post_ok('/_admin/user/create?op=create', form => {id => 'kimoto2', email => 'kimoto2@foo.com', password => 'a', password2 => 'a'});
+  post_ok($t, '/_admin/user/create?op=create', form => {id => 'kimoto2', email => 'kimoto2@foo.com', password => 'a', password2 => 'a'});
   $t->content_like(qr/Success.*created/);
 
   # Login as kimoto
-  $t->post_ok('/_login?op=login', form => {id => 'kimoto', password => 'a'});
+  post_ok($t, '/_login?op=login', form => {id => 'kimoto', password => 'a'});
   $t->get_ok('/')->content_like(qr/kimoto/);
 
   # Create repository
-  $t->post_ok('/_new?op=create', form => {project => 't1', description => 'Hello', readme => 1});
+  post_ok($t, '/_new?op=create', form => {project => 't1', description => 'Hello', readme => 1});
   $t->content_like(qr/README/);
 
   # Check private repository
-  $t->post_ok("/kimoto/t1/settings?op=save-settings", form => {private => 1});
+  post_ok($t, "/kimoto/t1/settings?op=save-settings", form => {private => 1});
   $t->content_like(qr/Settings is saved/);
 
   # Can access private repository from myself
   $t->get_ok(
     '/kimoto/t1.git/info/refs?service=git-receive-pack',
     {
-      Authorization => 'Basic ' . encode_base64('kimoto:a')
+      Authorization => 'Basic ' . encode_base64('kimoto:a', '')
     }
   );
   $t->header_is("Content-Type", "application/x-git-receive-pack-advertisement");
@@ -188,20 +213,20 @@ note 'Private repository and collaborator';
   $t->get_ok(
     '/kimoto/t1.git/info/refs?service=git-receive-pack',
     {
-      Authorization => 'Basic ' . encode_base64('kimoto2:a')
+      Authorization => 'Basic ' . encode_base64('kimoto2:a', '')
     }
   );
   $t->status_is(401);
 
   # Add collaborator
-  $t->post_ok("/kimoto/t1/settings/collaboration?op=add", form => {collaborator => 'kimoto2'});
+  post_ok($t, "/kimoto/t1/settings/collaboration?op=add", form => {collaborator => 'kimoto2'});
   $t->content_like(qr/Collaborator kimoto2 is added/);
 
   # Can access private repository from collaborator
   $t->get_ok(
     '/kimoto/t1.git/info/refs?service=git-receive-pack',
     {
-      Authorization => 'Basic ' . encode_base64('kimoto2:a')
+      Authorization => 'Basic ' . encode_base64('kimoto2:a', '')
     }
   );
   $t->header_is("Content-Type", "application/x-git-receive-pack-advertisement");
