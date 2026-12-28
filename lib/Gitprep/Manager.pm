@@ -586,6 +586,8 @@ sub update_authorized_keys_file {
 
   my $authorized_keys_file = $self->authorized_keys_file;
   if (defined $authorized_keys_file) {
+    my $config_file = $self->app->config->{config_path};
+    $config_file = $config_file? " $config_file": '';
 
     # Lock file
     my $lock_file = $self->app->config->{paths}{lock}->rel_file('authorized_keys');
@@ -629,13 +631,15 @@ sub update_authorized_keys_file {
     )->all;
     my $ssh_public_keys_str = '';
     for my $key (@$ssh_public_keys) {
-      my $ssh_public_key_str = 'command="' . $self->app->home->rel_file('script/gitprep-shell')
-        . " $key->{'user.id'}\",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty $key->{key}";
+      my $ssh_public_key_str = 'command="' .
+        $self->app->home->rel_file('script/gitprep-shell') .
+        " $key->{'user.id'}$config_file\",no-port-forwarding," .
+        "no-X11-forwarding,no-agent-forwarding,no-pty $key->{key}";
       $ssh_public_keys_str .= "$ssh_public_key_str $key->{'user.id'}\n\n";
     }
 
     # Output tmp file
-    my $output = "$before_part$start_symbol\n\n$ssh_public_keys_str$end_symbol$after_part";
+    my $output = "$before_part$start_symbol\n\n$ssh_public_keys_str$end_symbol\n$after_part";
     my $output_file = "$authorized_keys_file.gitprep.tmp";
     open my $out_fh, '>', $output_file
       or croak "Can't create authorized_keys tmp file $output_file";

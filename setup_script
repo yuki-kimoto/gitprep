@@ -9,6 +9,6 @@ CUR_DIR_ABS=$(
 
 CURRENT_PERL=$(which perl)
 echo '#!/bin/sh' >script/gitprep-shell
-echo -n "$CURRENT_PERL $CUR_DIR_ABS/script/gitprep-shell-raw" >>script/gitprep-shell
-echo ' $*' >>script/gitprep-shell
+echo -n "exec $CURRENT_PERL $CUR_DIR_ABS/script/gitprep-shell-raw" >>script/gitprep-shell
+echo ' "${@}"' >>script/gitprep-shell
 chmod 755 script/gitprep-shell

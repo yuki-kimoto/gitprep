@@ -166,7 +166,12 @@ sub startup {
   $self->plugin('INIConfig', {ext => 'defaults'});
 
   # Config file
-  $self->plugin('INIConfig', {ext => 'conf'});
+  if ($ENV{GITPREP_CONFIG}) {
+    $self->plugin('INIConfig', {file => $ENV{GITPREP_CONFIG}});
+  }
+  else {
+    $self->plugin('INIConfig', {ext => 'conf'});
+  }
 
   # Additional config file for developpers
   unless ($ENV{GITPREP_NO_MYCONFIG}) {
@@ -175,6 +180,7 @@ sub startup {
   }
 
   my $conf = $self->config;
+  $conf->{config_path} = $ENV{GITPREP_CONFIG};
 
   # Set-up secret passphrases.
   # Spacing is passphrase separator ==> cannot appear in a passphrase itself.

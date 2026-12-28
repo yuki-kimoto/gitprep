@@ -20,6 +20,10 @@ my $session_user_id = shift;
 die "User not specifed" unless defined $session_user_id;
 my $user_re = qr/$Gitprep::user_re/;
 
+# Configuration file.
+my $config_file = shift;
+$ENV{GITPREP_CONFIG} = $config_file if $config_file;
+
 # Application
 my $app = Mojo::Server->new->load_app("$FindBin::Bin/gitprep");
 
@@ -105,7 +109,7 @@ gitprep-shell - AuthorizedKeysCommand for sshd
 
 =head1 USAGE
 
-  ./gitprep-shell-raw kimoto
+  ./gitprep-shell-raw user-id [configuration-file-path]
 
 This command prepares a git repository for git operations and schedules the
 git shell. It is intended to be executed from the ssh daemon.
