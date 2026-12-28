@@ -1,7 +1,167 @@
 #!/bin/sh
 
-DIR=$(dirname $0)
-PERL5LIB="$DIR/extlib/lib/perl5"
-export PERL5LIB
-exec $DIR/extlib/bin/hypnotoad $* $DIR/script/gitprep
+#	Gitprep control script.
+#
+#	Allows to start, stop and monitor logs.
+#	See gitprep --help output for more info.
 
+resolve_path()	# <maybe_relative_path> [<base_path>]
+{
+    local path="${1}"
+    [[ "${path}" =~ ^/ ]] || path="$(resolve_path "${2:-$(pwd)}")/${path}"
+    echo "${path}" | sed -e 's#//*#/#g;s#/*$##;s#/\./#/#g;s#/\.$##'	\
+	-e ':loop;\#^/\.\./#{s##/#;b loop};\#/[^/]*/\.\.#{s###;b loop}' \
+	-e 's#^/\.\.$##;s#^$#/#'
+}
+
+config_get()	# <section> <parameter>
+{
+	local value=$("${TOP}/script/ini" --get "${GITPREP_CONFIG}" "${@}")
+	[ "${value}" ] || value=$("${TOP}/script/ini" --get		\
+		"${TOP}/gitprep.defaults" "${@}")
+	echo "${value}"
+}
+
+usage()		# [<message>] [<exit_code>]
+{
+	{
+		[ "${1}" ] && echo "${1}" && echo
+		echo "Usage: ${ME} [<option> ...] [<command>] [<option> ...]"
+		echo
+		echo Options:
+		echo -e "\t-f, --follow\tShow logs until interrupted"
+		echo -e "\t-c, --config <configuration file name>"
+		echo -e "\t\t\tDefault: gitprep.conf"
+		echo -e "\t-h, --help\tShow this message"
+		echo
+		echo Commands:
+		echo -e "\tstart\t\tStart gitprep daemon"
+		echo -e "\trestart\t\tRestart gitprep daemon"
+		echo -e "\trun\t\tRun gitprep until stopped"
+		echo -e "\tstop\t\tStop gitprep"
+		echo -e "\tstatus\t\tShow gitprep running status and log tails"
+		echo -e "\thelp\t\tShow this message"
+	} >&2
+	exit ${2:-1}
+}
+
+start_and_show_logs()	# <show_log_flag> [<start_command>]
+{
+	local tail_args
+	local show_logs="${1:-${FOLLOW}}"
+	shift
+
+	[ "${show_logs}" ] && {
+		#	Mojo log file.
+		local mojo=$(config_get basic mojo_log_file_path)
+		[ "${mojo}" ] || mojo=$(config_get paths mojo_log)
+		[ "${mojo}" ] && mojo=$(resolve_path "${mojo}" "${TOP}")
+		[ "${mojo}" ] && touch -a "${mojo}"
+
+		#	Access log file.
+		local access=$(config_get basic access_log_file_path)
+		[ "${access}" ] || access=$(config_get paths access_log)
+		[ "${access}" ] && access=$(resolve_path "${access}" "${TOP}")
+		[ "${access}" ] && touch -a "${access}"
+
+		#	Build tail command arguments.
+		[ "${mojo}" ] && tail_args=" '${mojo}'"
+		[ "${access}" ] && tail_args="${tail_args} '${access}'"
+		[ "${tail_args}" ] || show_logs=
+	}
+
+	#	Start command and/or show logs.
+	[ "${#}" -le 0 -a -z "${show_logs}" ] && exit 0	# Nothing to do or show.
+	[ "${show_logs}" ] || exec "${@}"
+	[ "${#}" -le 0 ] || "${@}"
+	eval exec tail -n 5 ${FOLLOW:+-f} ${tail_args}
+}
+
+#	Get script name, its directory path and installation directory.
+SCRIPT="${BASH_SOURCE[0]}"
+ME=$(basename "${SCRIPT}")
+MY_DIR=$(resolve_path $(dirname "${SCRIPT}"))
+TOP=$(dirname $(realpath "${SCRIPT}"))
+
+#	If Perl library is locally installed, prepend its path to the module
+#	search locations.
+
+[ -d "${TOP}/extlib/lib/perl5" ]					&&
+	PERL5LIB="${TOP}/extlib/lib/perl5${PERL5LIB:+:}${PERL5LIB}"
+
+#	Get the hypnotoad command path.
+HYPNOTOAD=$(PATH="${TOP}/extlib/bin${PATH:+:}${PATH}" command -v hypnotoad)
+[ "${HYPNOTOAD}" ] || {
+	echo "hypnotoad command not found" 1>&2; exit 1
+}
+
+#	Parse arguments.
+FOLLOW=
+CMD=
+while [ "${#}" -gt 0 ]
+do	arg="${1}"
+	shift
+	case "${arg}" in
+	-f|--follow)
+		FOLLOW=true;;
+	-c|--config)
+		[ "${#}" -gt 0 ] || usage
+		GITPREP_CONFIG="${1}"
+		# Try from the current directory first.
+		CONFIG=$(resolve_path "${GITPREP_CONFIG}")
+		[ -f "${CONFIG}" ] && GITPREP_CONFIG="${CONFIG}"
+		shift;;
+	-h|--help)
+		HELP=true;;
+	-*)	usage "No such option '${arg}'";;
+	*)	[ "${CMD}" ] && usage
+		CMD="${arg}";;
+	esac
+done
+
+#	Configuration file path: can be argument gotten above, environment or
+#	default. If the path is relative, try from the script invocation
+#	path then the script directory real path.
+	CONFIG=$(resolve_path "${GITPREP_CONFIG:=gitprep.conf}" "${MY_DIR}")
+[ -f "${CONFIG}" ]							|| 
+	CONFIG=$(resolve_path "${GITPREP_CONFIG}" "${TOP}")
+[ -r "${CONFIG}" ]							||
+	usage "Can't read configuration file '${GITPREP_CONFIG}'"
+GITPREP_CONFIG="${CONFIG}"
+
+#	PID file name.
+GP_PID_FILE=$(config_get hypnotoad pid_file)
+[ "${GP_PID_FILE}" ] || GP_PID_FILE=data/hypnotoad.pid
+GP_PID_FILE=$(resolve_path "${GP_PID_FILE}" "${TOP}")
+
+#	Get PID if running.
+GP_PID=
+[ -r "${GP_PID_FILE}" ] && read GP_PID < "${GP_PID_FILE}"
+
+#	Determine default command.
+[ -z "${CMD}" -a "${HELP}" ] && CMD=help
+[ -z "${CMD}" -a "${FOLLOW}" ] && CMD=status
+[ "${CMD}" ] || CMD=start
+
+#	Export what is needed.
+export PERL5LIB
+export GITPREP_CONFIG
+export GITPREP_NO_MYCONFIG=0
+
+#	Dispatch by command.
+case "${CMD:-start}" in
+start)	[ "${GP_PID}" ] && start_and_show_logs ''
+	start_and_show_logs '' "${HYPNOTOAD}" "${TOP}/script/gitprep";;
+run)	[ "${GP_PID}" ] || exec "${HYPNOTOAD}" -f "${TOP}/script/gitprep";;
+stop)	[ "${GP_PID}" ] && exec "${HYPNOTOAD}" -s "${TOP}/script/gitprep";;
+restart)
+	[ "${GP_PID}" ] && "${HYPNOTOAD}" -s "${TOP}/script/gitprep"
+	start_and_show_logs '' "${HYPNOTOAD}" "${TOP}/script/gitprep";;
+status)	echo -n "${ME} is "
+	[ "${GP_PID}" ] || echo stopped
+	[ "${GP_PID}" ] && echo "running (pid ${GP_PID})"
+	start_and_show_logs true
+	;;
+help)	usage '' 0 2>&1;;
+*)	usage 'no such command';;
+esac

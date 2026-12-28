@@ -65,7 +65,7 @@ sub configure {
       for (keys %$smtp) {
         $conf->{$map_field{$_}} = $smtp->{$_} if exists $map_field{$_};
       }
-      my $vrfy = $smtp->{SSL_verify_mode} // 'SSL_VERIFY_PEER SSL_VERIFY_HOST';
+      my $vrfy = $smtp->{SSL_verify_mode};
       $conf->{'CURLOPT_SSL_VERIFYPEER'} = $vrfy =~ /\bSSL_VERIFY_PEER\b/? 1: 0;
       $conf->{'CURLOPT_SSL_VERIFYHOST'} = $vrfy =~ /\bSSL_VERIFY_HOST\b/? 1: 0;
       my $url = 'smtp';

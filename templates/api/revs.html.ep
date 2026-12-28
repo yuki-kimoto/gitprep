@@ -15,8 +15,8 @@
   # Tags
   my $tags = $git->tags(
     $rep_info,
-    app->config->{basic}{tags_limit} || 1000,
-    app->config->{basic}{tags_limit} || 1000
+    app->config->{basic}{tags_limit},
+    app->config->{basic}{tags_limit}
   ) || [];
   my @tag_names = map { $_->{name} } @$tags;
 

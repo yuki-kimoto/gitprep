@@ -5,33 +5,27 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use lib "$FindBin::Bin/../extlib/lib/perl5";
+#use lib "$FindBin::Bin/../extlib/lib/perl5";
 use Getopt::Long qw(:config default no_auto_abbrev no_ignore_case);
-use File::Basename 'basename';
+use File::Basename qw(basename dirname);
+use Cwd qw(abs_path realpath);
 use Gitprep;
 use Gitprep::Repository;
 use Encode 'decode';
 use Mojo::Server;
 
 no warnings;
-my $app = Mojo::Server->new->load_app("$FindBin::Bin/gitprep");
-my $dbi = $app->dbi;
-my $manager = $app->manager;
-my $git = $app->git;
 
+my $cmd = $0;
 my $user_id;
+my $config_path = $ENV{GITPREP_CONFIG} // 'gitprep.conf';
 my $only_push;
 my $help;
-
-GetOptions(
-  'u|user=s' => \$user_id,
-  'h|help' => \$help
-) or die "An invalid option is specified";
 
 my $usage = <<'EOS';
 Usage:
 
-  ./import_rep -u USER REPOSITORY_DIR
+  ./import_rep [-c CONFIG] -u USER REPOSITORY_DIR
 
 Example:
 
@@ -39,16 +33,68 @@ Example:
 EOS
 
 
+GetOptions(
+  'u|user=s' => \$user_id,
+  'c|config=s' => \$config_path,
+  'h|help' => \$help
+) or die "An invalid option is specified\$usage";
+
 my $rep_dir = shift;
 die "$usage\n" if !defined $rep_dir || $help;
+die "Can't read directory '$rep_dir'\n" unless -d $rep_dir;
+$rep_dir = abs_path($rep_dir);
+
+unless ($config_path =~ m#^/#) {
+  my $found = 0;
+  for my $from ('.', dirname($cmd), dirname(realpath($cmd)) . '/..') {
+    my $path = "$from/$config_path";
+    if (-r $path) {
+      $config_path = abs_path($path);
+      $found = 1;
+      last;
+    }
+  }
+  die "Configuration file '$config_path' not found\n" unless $found;
+}
+
+$ENV{GITPREP_CONFIG} = $config_path;
+
+my $app = Mojo::Server->new->load_app("$FindBin::Bin/gitprep");
+my $dbi = $app->dbi;
+my $manager = $app->manager;
+my $git = $app->git;
+my $git_bin = $git->bin;
 
 # Check user
 my $user = $dbi->model('user')->select(where => {id => $user_id})->one;
-die "User $user_id is not exists\n" unless $user;
+die "User $user_id does not exist\n" unless $user;
 
-for my $rep (glob "$rep_dir/*") {
 
-  if (-d $rep && $rep =~ /\.git$/) {
+sub git_import {
+  my ($src, $rep_info) = @_;
+
+  local %ENV = %ENV;
+  $manager->prepare_hooks($rep_info, $user_id);
+
+  # Push repository
+  chdir $src or warn "Can't change directory $src $!\n";
+
+  # push branches
+  {
+    my @cmd = ($git_bin, 'push', $rep_info->git_dir, '--all');
+    system(@cmd) == 0 or warn "Can't push branches: @cmd";
+  }
+
+  # push tags
+  {
+    my @cmd = ($git_bin, 'push', $rep_info->git_dir, '--tags');
+    system(@cmd) == 0 or warn "Can't push tags: @cmd";
+  }
+}
+
+for my $rep (glob "$rep_dir/?*.git") {
+
+  if (-d $rep && $rep !~ /\.wiki\.git$/) {
     my $project_id = basename $rep;
     $project_id =~ s/\.git$//;
     my $remote_rep_info = Gitprep::Repository->new($user_id, $project_id);
@@ -59,11 +105,20 @@ for my $rep (glob "$rep_dir/*") {
 
     # Create project
     if ($project) {
-      warn "Repository $project_id Already exists : $@\n";
+      warn "Repository $project_id already exists: $@\n";
     }
     else {
+      # Get default branch.
+      my $defbr;
+      if (open my $fh, '-|', ($git_bin, "--git-dir=$rep", 'symbolic-ref',
+                              '--short', 'HEAD')) {
+        $defbr = <$fh>;
+        close $fh;
+      }
+      chomp($defbr //= 'master');
+
       eval {
-        $manager->create_project($remote_rep_info);
+        $manager->create_project($remote_rep_info, {default_branch => $defbr});
       };
       if ($@) {
         warn "Can't create repository $project_id: $@\n";
@@ -87,26 +142,20 @@ for my $rep (glob "$rep_dir/*") {
     };
     $description = decode('UTF-8', $description);
     eval {$git->description($remote_rep_info, $description) };
-    if ($@) {
-      warn "Can't update description $project_id\n";
-    }
+    warn "Can't update description of $project_id\n" if $@;
 
-    # Push repository
-    chdir $rep
-      or warn "Can't change directory $rep: $!\n";
+    git_import($rep, $remote_rep_info);
 
-    # push branches
-    {
-      my @cmd = ('git', 'push', $remote_rep_info->git_dir, '--all');
-      system(@cmd) == 0
-        or warn "Can't push branches: @cmd";
-    }
-
-    # push tags
-    {
-      my @cmd = ('git', 'push', $remote_rep_info->git_dir, '--tags');
-      system(@cmd) == 0
-        or warn "Can't push tags: @cmd";
+    # Import wiki if it exists.
+    my $wiki = "$rep_dir/$project_id.wiki.git";
+    if (-d $wiki) {
+      my $wiki_rep_info = $remote_rep_info->wiki;
+      eval {
+        $manager->create_wiki_rep($wiki_rep_info);
+      };
+      warn $@? "Can't create wiki for project $project_id: $@\n":
+               "Wiki for project $project_id created\n";
+      git_import($wiki, $wiki_rep_info);
     }
   }
 }
@@ -124,6 +173,7 @@ import_rep - Import existing repositories into GitPrep.
   Options:
     -h, --help            Show help
     -u, --user            Specify a user name
+    -c, --config          GitPrep configuration file path
 
 E<lt>rep_dirE<gt> must contains git respoitories with C<.git> extension.
 

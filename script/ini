@@ -1,0 +1,178 @@
+#!/usr/bin/env perl
+
+# Very simple .ini file query and editor.
+
+use strict;
+use warnings;
+use utf8;
+use feature 'say';
+use File::Basename qw(basename dirname);
+use File::Temp qw(tempfile);
+use File::Copy qw(move);
+
+my $me = basename($0);
+
+sub usage {
+  my ($err) = @_;
+  $err //= 1;
+  my $fh = $err? \*STDERR: \*STDOUT;
+  say $fh "Usage: $me --get <ini_file_name> <section> [<parameter> ...]";
+  say $fh "       $me --set <ini_file_name> <section> <parameter> <value>";
+  say $fh "       $me --del <ini_file_name> <section> [<parameter> ...]";
+  exit $err;
+}
+
+usage unless @ARGV >= 3;
+my $command = shift @ARGV;
+my $file = shift @ARGV;
+my $section = shift @ARGV;
+usage 0 if $command eq '--help';
+
+my $changed;
+my %records;    # Records list control.
+my %sections = (
+  '' => {
+    params => {},
+    last => \%records
+  }
+);
+
+%records = (
+  next => \%records,
+  prev => \%records,
+  section => $sections{''}
+);
+
+sub append_record {
+  my ($before, $section, $record) = @_;
+
+  my $new = {
+    record => $record,
+    prev => $before,
+    next => $before->{next},
+    comment => $record =~ /^\s*[#;]\s*(.*)/? 1: 0
+  };
+  $new->{prev}{next} = $new;
+  $new->{next}{prev} = $new;
+  $record = $1 if $new->{comment};
+  if (!$new->{comment} && $record =~ /^\s*\[\s*([^\]]*?)\s*\]/) {
+    $section = $sections{$1} //= {
+      params => {}
+    };
+  }
+  else {
+    $record =~ s/\\\n/ /g;
+    if ($record =~ /^\s*([a-z0-9_-]+)\s*=\s*(.*)/i) {
+      $new->{value} = $2;
+      my $p = $section->{params};
+      $p->{$1} = $new unless $p->{$1} && $new->{comment} > $p->{$1}{comment};
+    }
+  }
+  $section->{last} = $new;
+  $new->{section} = $section;
+  return $new;
+}
+
+sub delete_record {
+  my ($r) = @_;
+  my $prev = $r->{prev};
+  $r->{prev}{next} = $r->{next};
+  $r->{next}{prev} = $r->{prev};
+  $changed = 1;
+  return $prev;
+}
+
+# Load .ini file.
+if (-r "$file" || $command ne '--set') {
+  open my $fh, '<', $file or die "$me: cannot open '$file'";
+  my $cursect = $sections{''};    # Current section.
+  for (;;) {
+    my $record;
+    while (my $line = <$fh>) {
+      $record .= $line;
+      last unless $record =~ /\\$/;
+    }
+    last unless defined $record;
+    chomp $record;
+    $cursect = append_record($records{prev}, $cursect, $record)->{section};
+  }
+  close $fh;
+}
+
+
+if ($command eq '--get') {
+  exit 0 unless $sections{$section};
+  my $p = $sections{$section}{params};
+  my $names = @ARGV? \@ARGV: [keys %$p];
+  for my $name (@$names) {
+    my $r = $p->{$name};
+    if (defined $r && !$r->{comment}) {
+      print "$name=" if @ARGV != 1;
+      say $r->{value};
+    }
+  }
+}
+elsif ($command eq '--set') {
+  usage unless @ARGV == 2;
+  my ($name, $value) = @ARGV;
+  my $s = $sections{$section};
+  unless ($s) {
+    my $r = $records{prev};
+    $r = append_record($r, $r->{section}, '') if $r ne $records{next};
+    $s = append_record($r, $r->{section}, "[$section]")->{section};
+  }
+  my $p = $s->{params};
+  my $v = "$name=$value";
+  $name =~ s/^((?:[#;]\s*)?)//;
+  my $comment = $1;
+  my $r = $p->{$name};
+  if (!$r) {
+    $r = $s->{last};            # Append to section.
+  }
+  elsif ($comment && !$r->{comment}) {
+    $r = $r->{prev};            # Prepend comment to actual definition.
+  }
+  elsif (!$r->{comment}) {
+    $r = delete_record($r);     # Replace actual definition.
+  }
+  append_record($r, $s, $v);
+  $changed = 1;
+}
+elsif ($command eq '--del') {
+  my $s = $sections{$section};
+  exit 0 unless $s;
+
+  unless (@ARGV) {
+    for (my $r = $records{next}; $r ne \%records; $r = $r->{next}) {
+      $r = delete_record($r) if $r->{section} && $r->{section} eq $s;
+    }
+  }
+  else {
+    my $p = $s->{params};
+    for my $k (@ARGV) {
+      my $r = $p->{$k};
+      delete_record($r) if $r && !$r->{comment};
+    }
+  }
+}
+else {
+  usage;
+}
+
+# Write updated file if needed.
+if ($changed) {
+  my ($fh, $tmpname) = eval {tempfile(DIR => dirname($file), UNLINK => 0)} or
+    die "$me: cannot create temporary file";
+  for (my $r = $records{next}; $r ne \%records; $r = $r->{next}) {
+    say $fh $r->{record};
+  }
+  close($fh);
+  # Try to restore ownership and permissions.
+  if (my @st = stat($file)) {
+    my ($mode, $uid, $gid) = ($st[2] & 07777, $st[4], $st[5]);
+    chmod($mode, $tmpname) if chown($uid, $gid, $tmpname);
+  }
+  move $tmpname, $file or die "$me: cannot replace file '$file'"
+}
+
+exit 0;

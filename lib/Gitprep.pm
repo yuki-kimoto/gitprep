@@ -20,7 +20,10 @@ use Validator::Custom;
 use Time::Moment;
 use Crypt::Mac::HMAC qw(hmac);
 use MIME::Base64 qw(encode_base64 encode_base64url);
+use File::Path qw(make_path);
 use Mojo::EventEmitter;
+use Mojo::File qw(path);
+use Mojo::Home;
 use Mojo::JSON qw(encode_json);
 
 # Digest::SHA loading to Mojo::Util if not loaded
@@ -106,6 +109,33 @@ sub verify {
   return $ok;
 }
 
+sub make_abs_path {
+  my ($self, $name) = (shift, shift);
+  my %options = (
+    section => 'paths',
+    is_dir => '1',
+    mode => 0777,
+    (@_)
+  );
+
+  $self->config->{$options{section}} //= {};
+  my $paths = $self->config->{$options{section}};
+  my $value = $paths->{$name};
+  my $path;
+  if ($value) {
+    $path = path($value);
+    unless ($path->is_abs) {
+      my $home = $options{home}? Mojo::Home->new($options{home}): $self->home;
+      $path = $home->rel_file($value);
+    }
+    $paths->{$name} = $path;
+    my $dir = $options{is_dir}? $path: $path->dirname;
+    $dir->dirname->make_path;
+    $dir->make_path({mode => $options{mode}});
+  }
+  return $path;
+}
+
 sub _http_authenticate {
   my ($c, $rep_info) = @_;
 
@@ -132,16 +162,25 @@ sub _http_authenticate {
 sub startup {
   my $self = shift;
 
-  # Config file
-  $self->plugin('INIConfig', {ext => 'conf'});
+  # Default configuration.
+  $self->plugin('INIConfig', {ext => 'defaults'});
 
-  # Config file for developper
+  # Config file
+  if ($ENV{GITPREP_CONFIG}) {
+    $self->plugin('INIConfig', {file => $ENV{GITPREP_CONFIG}});
+  }
+  else {
+    $self->plugin('INIConfig', {ext => 'conf'});
+  }
+
+  # Additional config file for developpers
   unless ($ENV{GITPREP_NO_MYCONFIG}) {
     my $my_conf_file = $self->home->rel_file('gitprep.my.conf');
     $self->plugin('INIConfig', {file => $my_conf_file}) if -f $my_conf_file;
   }
 
   my $conf = $self->config;
+  $conf->{config_path} = $ENV{GITPREP_CONFIG};
 
   # Set-up secret passphrases.
   # Spacing is passphrase separator ==> cannot appear in a passphrase itself.
@@ -153,17 +192,39 @@ sub startup {
     $self->secrets([split /\s+/, $secrets]) if $secrets ne '';
   }
 
+  # Configure paths.
+  $self->make_abs_path('database', is_dir => 0);
+  my $data_dir = $self->make_abs_path('data');
+  $self->make_abs_path('tmp');
+  $self->make_abs_path('lock');
+  $self->make_abs_path('pid_file', section => 'hypnotoad', is_dir => 0);
+
+  # Use legacy log options if defined.
+  $conf->{paths}{mojo_log} = $conf->{basic}{mojo_log_file_path}
+    if exists $conf->{basic}{mojo_log_file_path};
+  $conf->{paths}{access_log} = $conf->{basic}{access_log_file_path}
+    if exists $conf->{basic}{access_log_file_path};
+  my $mojo_log = $self->make_abs_path('mojo_log', is_dir => 0);
+  my $access_log = $self->make_abs_path('access_log', is_dir => 0);
+
+  # Custom templates.
+  $conf->{paths}{custom_templates} = $conf->{templates}{custom_template_folder}
+    if exists $conf->{templates}{custom_template_folder};
+  my $custom_templates = $self->make_abs_path('custom_templates');
+
+  # Configure Repository package.
+  make_path("$data_dir/rep");
+  make_path("$data_dir/work");
+  Gitprep::Repository->home("$data_dir/rep");
+  Gitprep::Repository::Work->home("$data_dir/work");
+
   # Configure logging.
-  if (my $mojo_log = $conf->{basic}{mojo_log_file_path}) {
-     my $log = Mojo::Log->new(path => $mojo_log, level => 'trace');
-     $self->log($log);
-  }
-  if (my $access_log = $conf->{basic}{access_log_file_path} ) {
-     $self->plugin(AccessLog => log => $access_log);
-  }
+  $self->log(Mojo::Log->new(path => "$mojo_log",
+                            level => $conf->{basic}{log_level}));
+  $self->plugin(AccessLog => log => "$access_log") if $access_log;
 
   # Listen
-  my $listen = $conf->{hypnotoad}{listen} ||= ['http://*:10020'];
+  my $listen = $conf->{hypnotoad}{listen};
   $listen = [split /,/, $listen] unless ref $listen eq 'ARRAY';
   $conf->{hypnotoad}{listen} = $listen;
 
@@ -177,16 +238,9 @@ sub startup {
   }
   $self->{site_url} = $site_url;
 
-  # Data directory
-  my $data_dir = $ENV{GITPREP_DATA_DIR} ? $ENV{GITPREP_DATA_DIR} : $self->home->rel_file('data');
-  $self->config(data_dir => $data_dir);
-
-  # Configure Repository package.
-  Gitprep::Repository->home("$data_dir/rep");
-  Gitprep::Repository::Work->home("$data_dir/work");
-
-  if (my $custom_templates = $conf->{templates}{custom_template_folder}) {
-    die "$custom_templates folder not found or not writable! Giving up ..." unless (-d $custom_templates && -w $custom_templates);
+  # Custom templates.
+  if ($custom_templates) {
+    die "$custom_templates folder not found or not writable! Giving up ..." unless -d $custom_templates && -w $custom_templates;
     unshift(@{$self->renderer->paths}, $custom_templates);
   }
 
@@ -194,8 +248,7 @@ sub startup {
   my $git = Gitprep::Git->new;
   $git->app($self);
   weaken $git->{app};
-  my $git_bin
-    = $conf->{basic}{git_bin} ? $conf->{basic}{git_bin} : $git->search_bin;
+  my $git_bin = $conf->{basic}{git_bin} || $git->search_bin;
   if (!$git_bin || ! -e $git_bin) {
     $git_bin ||= '';
     my $error = "Can't detect or found git command ($git_bin)."
@@ -224,30 +277,19 @@ sub startup {
   $self->mail($mail);
 
   # authorized_keys file
-  my $authorized_keys_file = $conf->{basic}{authorized_keys_file};
-  unless (defined $authorized_keys_file) {
-    if (defined $ENV{HOME}) {
-      $authorized_keys_file = "$ENV{HOME}/.ssh/authorized_keys";
-    }
-  }
-  if (defined $authorized_keys_file) {
+  my $authorized_keys_file = $self->make_abs_path('authorized_keys_file',
+    section => 'basic', home => $ENV{HOME}, mode => 0700, is_dir => 0);
+  if (-f $authorized_keys_file) {
     $self->manager->authorized_keys_file($authorized_keys_file);
   }
   else {
     $self->app->log->warn(qq/Config "authorized_keys_file" can't be detected/);
   }
 
-  # Repository home
-  my $rep_home = Gitprep::Repository->home;
-  unless (-d $rep_home) {
-    mkdir $rep_home
-      or croak "Can't create directory $rep_home: $!";
-  }
-
   $self->git($git);
 
   # DBI
-  my $db_file = "$data_dir/gitprep.db";
+  my $db_file = $conf->{paths}{database};
   my $dbi = DBIx::Custom->connect(
     dsn => "dbi:SQLite:database=$db_file",
     connector => 1,
@@ -832,6 +874,7 @@ sub startup {
   # Check CSRF token.
   $self->helper(csrf_error => sub {
     my $c = shift;
+    return 0 if $c->app->{no_csrf_error};       # When testing.
     my $v = $c->validation;
     return 0 unless $v->csrf_protect->has_error('csrf_token');
     $c->html_forbidden(message => 'Bad CSRF token');

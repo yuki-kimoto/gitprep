@@ -3,18 +3,34 @@ use Test::More 'no_plan';
 use FindBin;
 use utf8;
 use lib "$FindBin::Bin/../lib";
-use lib "$FindBin::Bin/../extlib/lib/perl5";
+#use lib "$FindBin::Bin/../extlib/lib/perl5";
 use Encode qw/encode decode/;
 
 use Test::Mojo;
 
 # Data directory
-my $data_dir =  $ENV{GITPREP_DATA_DIR} = "$FindBin::Bin/basic";
+my $data_dir = "$FindBin::Bin/basic";
+
+# Test DB
+my $db_file = "$data_dir/gitprep.db";
+
+# Create/update database.
+system("$FindBin::Bin/../setup_database", $db_file) == 0
+  or die "Can't setup $db_file";
+
+# Populate test configuration file.
+my $config_file = "$data_dir/config";
+my $ini = "$FindBin::Bin/../script/ini";
+if (system($ini, '--set', $config_file, 'paths', 'data', $data_dir) ||
+    system($ini, '--set', $config_file, 'paths', 'database', $db_file)) {
+  die "Cannot preset configuration file $config_file";
+}
 
 # You must clone "gitprep_t"
 # cd basic/rep/kimoto
 # git clone --bare https://github.com/yuki-kimoto/gitprep_t.git
 
+$ENV{GITPREP_CONFIG} = $config_file;
 $ENV{GITPREP_NO_MYCONFIG} = 1;
 
 my $app = Mojo::Server->new->load_app("$FindBin::Bin/../script/gitprep");
@@ -196,7 +212,7 @@ note 'History page';
   {
     # Page access
     $t->get_ok("/$user/$project/commits/b1/README");
-    $t->content_like(qr/Commits on/);
+    $t->content_like(qr/committed/);
 
     # Content
     $t->content_like(qr/first commit/);
@@ -349,7 +365,7 @@ note 'raw page';
   }
 }
 
-note 'Aarchive';
+note 'Archive';
 {
   # Archive zip
   $t->get_ok("/$user/$project/archive/t1.zip");
