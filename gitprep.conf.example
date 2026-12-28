@@ -59,13 +59,33 @@
 ;;; show emails in the public user profile.
 ; show_emails=0
 
-;;; log files
-; mojo_log_file_path=/home/gitgui/gitprep/log/production.log
-; access_log_file_path=/home/gitgui/gitprep/log/access.log
+;;; Log level. Can be trace, debug, info, warn, error or fatal.
+; log_level=info
 
-[templates]
-;;; put here custom templates overriding the defaults provided by gitprep; requires full path
-; custom_template_folder=/home/gitprep/gitprep/templates_custom
+[paths]
+;;; All paths can be absolute or relative to application home.
+
+;;; Data directory. Contains bare and work repositories.
+; data=testdir
+
+;;; Database file.
+; database=/var/lib/gitprep/gitprep.db
+
+;;; Temporary directory.
+; tmp=/var/tmp/gitprep
+
+;;; Directory for lock files.
+; lock=/var/lib/gitprep/lock
+
+;;; Mojolicious log file.
+; mojo_log=/var/log/gitprep/production.log
+
+;;; Access log file.
+; access_log=/var/log/gitprep/access.log
+
+;;; Directory for custom templates overriding those provided by gitprep.
+;;; Disabled by default.
+; custom_templates=/home/gitprep/gitprep/templates_custom
 
 [admin]
 ;;; If you forget admin password,

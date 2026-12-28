@@ -12,8 +12,16 @@ show_emails=1
 site_url=https://please.set.me.up
 tags_limit=1000
 
+[paths]
+data=data
+database=data/gitprep.db
+lock=lock
+mojo_log=/dev/null
+tmp=tmp
+
 [hypnotoad]
 listen=http://127.0.0.1:10020
+pid_file=data/hypnotoad.pid
 
 [smtp]
 SSL_verify_mode=SSL_VERIFY_PEER SSL_VERIFY_HOST

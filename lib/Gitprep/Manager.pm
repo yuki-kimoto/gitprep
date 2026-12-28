@@ -588,7 +588,7 @@ sub update_authorized_keys_file {
   if (defined $authorized_keys_file) {
 
     # Lock file
-    my $lock_file = $self->app->home->rel_file('lock/authorized_keys');
+    my $lock_file = $self->app->config->{paths}{lock}->rel_file('authorized_keys');
     open my $lock_fh, $lock_file
       or croak "Can't open lock file $lock_file";
     flock $lock_fh, LOCK_EX
@@ -795,11 +795,8 @@ sub _create_rep {
 
     # Add README and commit
     if ($opts->{readme}) {
-      # Create working directory
-      my $home_tmp_dir = $self->app->home->rel_file('tmp');
-
-      # Temp directory
-      my $temp_dir =  File::Temp->newdir(DIR => $home_tmp_dir);
+      # Create temporary directory
+      my $temp_dir =  File::Temp->newdir(DIR => $self->app->config->{paths}{tmp});
 
       # Working repository
       my $work_rep_info = $rep_info->work;
