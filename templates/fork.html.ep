@@ -46,7 +46,7 @@
       $validation->add_failed(description => 'description is too long');
     }
 
-    if ($op eq 'fork') {
+    if ($op eq 'fork' && $validation->is_valid) {
       my $single = param('single');
       eval { app->manager->fork_project(Gitprep::Repository->new($session_user_id, $forked_project_id), $rep_info, $single, $description) };
       if (my $e = $@) {

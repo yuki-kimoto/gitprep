@@ -2,6 +2,8 @@
   # API
   my $api = gitprep_api;
 
+  return if lc $self->req->method eq 'post' && csrf_error;
+
   my $admin_user = app->manager->admin_user;
   if (defined $admin_user && $admin_user ne '') {
     $self->redirect_to('/');
@@ -43,7 +45,7 @@
 
     if ($validation->is_valid) {
 
-      # Valida parameters
+      # Valid parameters
       my $new_user = {};
       $new_user->{id} = 'admin';
       $new_user->{admin} = 1;
